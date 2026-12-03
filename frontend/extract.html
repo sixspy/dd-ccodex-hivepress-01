@@ -18,12 +18,16 @@
     </div>
 
     <div class="card">
-      <h2>开摇蜜场次</h2>
-      <p class="muted">须先锁定群势，并接通蜂箱湿度计空桩。场次未结场前不可正式封桶。</p>
+      <h2>领取摇蜜正式场次（场次领取戳口）</h2>
+      <p class="muted">
+        锁态灯主面在「蜂场群势」页，本页按同一主键 <code>colonies.locked</code> 回显。
+        未锁定蜂群在下拉中可见但领取闸封禁（红灯 + 按钮禁用），服务端甲事务同口径零增拒写；
+        另须接通蜂箱湿度计空桩。场次未结场前不可正式封桶。
+      </p>
       <div class="grid two">
         <div>
           <label>场次号</label><input id="session_code" placeholder="EX-2026-001" />
-          <label>蜂群</label><select id="colony_id"></select>
+          <label>蜂群（全部蜂群；括号为锁态主键）</label><select id="colony_id"></select>
           <label>备注</label><input id="note" />
         </div>
         <div>
@@ -31,13 +35,20 @@
           <select id="super_ids" multiple size="6"></select>
         </div>
       </div>
-      <div class="row"><button id="open">开场</button></div>
+      <div class="claim-gate" id="claim_gate">
+        <span id="claim_lock_lamp" data-claim-lock-lamp class="lamp off"><i class="lamp-dot"></i>读取锁态…</span>
+        <span id="claim_gate_hint" class="gate-hint">加载蜂群锁态中…</span>
+      </div>
+      <div class="row">
+        <button id="open" data-claim-submit type="button">领取正式场次</button>
+      </div>
     </div>
 
     <div class="card">
-      <h2>场次列表</h2>
+      <h2>场次列表 · 领取戳与锁态灯对账</h2>
+      <p class="muted">开锁态蜂群名下的正式场次会亮「错位·禁领」红标——锁态灯与领取戳错位不得假绿；新领取在写口事务内被拒，正式场次零新增。</p>
       <table>
-        <thead><tr><th>场次</th><th>蜂群</th><th>状态</th><th>结场</th><th>操作</th></tr></thead>
+        <thead><tr><th>场次号（领取戳）</th><th>蜂群</th><th>群势锁态灯</th><th>状态</th><th>结场</th><th>操作</th></tr></thead>
         <tbody id="sessions"></tbody>
       </table>
     </div>
@@ -46,31 +57,65 @@
   <script>
     if (!HP.requireAuth()) throw 0;
     HP.mountNav("extract");
+    let colonies = [];
     let supers = [];
 
-    async function refresh() {
-      const colonies = await HP.api("/api/colonies");
-      supers = await HP.api("/api/supers");
-      const sessions = await HP.api("/api/sessions");
-      HP.fillSelect(
-        document.getElementById("colony_id"),
-        colonies.filter((c) => c.locked),
-        "id",
-        (c) => `${c.hive_code} · 群势 ${c.strength_score}`
-      );
+    function selectedColony() {
+      const cid = Number(document.getElementById("colony_id").value);
+      return colonies.find((c) => c.id === cid) || null;
+    }
+
+    // 锁态 → 领取闸唯一前端映射：只认 colonies.locked，不认 operator/签字
+    function renderClaimGate() {
+      const colony = selectedColony();
+      const gate = HP.lockGate(colony || { locked: 0 });
+      const lamp = document.getElementById("claim_lock_lamp");
+      const hint = document.getElementById("claim_gate_hint");
+      const box = document.getElementById("claim_gate");
+      const btn = document.getElementById("open");
+      lamp.className = gate.lampClass;
+      lamp.setAttribute("data-lock-lamp", gate.locked ? "on" : "off");
+      lamp.innerHTML = '<i class="lamp-dot"></i>' + gate.lampText;
+      hint.textContent = gate.hint;
+      box.className = "claim-gate " + (gate.canClaim ? "open" : "blocked");
+      btn.disabled = !gate.canClaim;
+      btn.title = gate.canClaim ? "锁态已核验，可领取" : "群势未锁定，禁止领取正式场次";
+      return gate;
+    }
+
+    function syncSuperOptions() {
       const cid = Number(document.getElementById("colony_id").value);
       const opts = supers.filter((s) => s.colony_id === cid);
       document.getElementById("super_ids").innerHTML = opts
         .map((s) => `<option value="${s.id}">${HP.escapeHtml(s.super_code)} · ${s.nectar_est_kg}kg</option>`)
         .join("");
+    }
+
+    async function refresh() {
+      colonies = await HP.api("/api/colonies");
+      supers = await HP.api("/api/supers");
+      const sessions = await HP.api("/api/sessions");
+      HP.fillSelect(
+        document.getElementById("colony_id"),
+        colonies,
+        "id",
+        (c) => `${c.hive_code}（${c.locked ? "已锁" : "未锁"}）· 群势 ${c.strength_score}`
+      );
+      syncSuperOptions();
+      renderClaimGate();
       document.getElementById("sessions").innerHTML = sessions
         .map((s) => {
+          const locked = Number(s.colony_locked) === 1;
+          const lamp = `<span class="lamp ${locked ? "on" : "off"}" data-session-lock-lamp="${locked ? "on" : "off"}" data-lock-source="colonies.locked" title="领取戳回指蜂群锁态主键"><i class="lamp-dot"></i>${locked ? "已锁" : "未锁"}</span>`;
+          const mismatch = locked ? "" : `<span class="mismatch-tag" data-mismatch="1">错位·禁领</span>`;
           const close = s.closed
             ? HP.badge("已结场", "seal")
             : `<button data-close="${s.id}" type="button">结场</button>`;
-          return `<tr>
-            <td>${HP.escapeHtml(s.session_code)}</td>
+          const stampTime = (s.created_at || "").slice(0, 16).replace("T", " ");
+          return `<tr class="${locked ? "" : "row-mismatch"}">
+            <td>${HP.escapeHtml(s.session_code)}<div class="muted">领取签：${HP.escapeHtml(s.operator || "-")} · ${HP.escapeHtml(stampTime)}</div></td>
             <td>${HP.escapeHtml(s.hive_code)}</td>
+            <td>${lamp}${mismatch}</td>
             <td>${HP.escapeHtml(s.status)}</td>
             <td>${s.closed ? "是" : "否"}</td>
             <td>${close}</td>
@@ -90,21 +135,35 @@
       });
     }
 
-    document.getElementById("colony_id").onchange = refresh;
+    document.getElementById("colony_id").onchange = () => {
+      syncSuperOptions();
+      renderClaimGate();
+    };
     document.getElementById("open").onclick = async () => {
+      const gate = renderClaimGate();
+      const code = document.getElementById("session_code").value.trim();
+      if (!code) {
+        HP.toast("请填写场次号", true);
+        return;
+      }
+      if (!gate.canClaim) {
+        HP.toast("群势锁仍是开锁态，禁止领取正式摇蜜场次", true);
+        return;
+      }
       const sel = document.getElementById("super_ids");
       const ids = Array.from(sel.selectedOptions).map((o) => Number(o.value));
       try {
         await HP.api("/api/sessions", {
           method: "POST",
           body: {
-            session_code: document.getElementById("session_code").value.trim(),
+            session_code: code,
             colony_id: Number(document.getElementById("colony_id").value),
             super_ids: ids,
             note: document.getElementById("note").value.trim(),
           },
         });
-        HP.toast("场次已开");
+        HP.toast("正式场次领取成功：锁态核验与落库同事务完成");
+        document.getElementById("session_code").value = "";
         refresh();
       } catch (e) {
         HP.toast(e.message, true);

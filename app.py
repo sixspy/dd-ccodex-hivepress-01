@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from backend import (
+    audit_flow,
     cold_flow,
     colony_flow,
     drum_flow,
@@ -130,9 +131,16 @@ def api_dashboard(authorization: str | None = Header(default=None)):
         "drums": drum_flow.drum_board(conn),
         "grades": grade_flow.grade_board(conn),
         "cold": cold_flow.cold_board(conn),
+        "lock_gate": audit_flow.lock_gate_report(conn),
         "optics": optics_stub.get_state(conn),
         "humid": humid_stub.get_state(conn),
     }
+
+
+@app.get("/api/audit/lock-gate")
+def api_audit_lock_gate(authorization: str | None = Header(default=None)):
+    actor_from(authorization)
+    return audit_flow.lock_gate_report(db())
 
 
 @app.get("/api/journal")

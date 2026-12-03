@@ -86,10 +86,11 @@
   function mountNav(active) {
     const links = [
       ["/", "总览", "index"],
-      ["/yard.html", "蜂场", "yard"],
-      ["/extract.html", "摇蜜", "extract"],
-      ["/drums.html", "蜜桶", "drums"],
-      ["/grade.html", "定级", "grade"],
+      ["/audit.html", "操作审计", "audit"],
+      ["/yard.html", "蜂场群势", "yard"],
+      ["/extract.html", "摇蜜场次", "extract"],
+      ["/drums.html", "蜜桶封存", "drums"],
+      ["/grade.html", "定级出证", "grade"],
       ["/cold.html", "冷库出库", "cold"],
       ["/stubs.html", "空桩与互斥", "stubs"],
     ];
@@ -141,6 +142,35 @@
     if (cur) sel.value = cur;
   }
 
+  /**
+   * hp_f01 锁态闸纯映射：锁态灯只认 colonies.locked 主键（1=已锁）。
+   * 任何 operator / 工段长签 / 角色都不得参与判定；locked 缺失按未锁处理。
+   * 返回的 canClaim 是摇蜜场次领取按钮的唯一前端闸口（后端事务闸才是最终口径）。
+   */
+  function lockGate(colony) {
+    const locked = !!(colony && Number(colony.locked) === 1);
+    return {
+      locked,
+      canClaim: locked,
+      lampClass: locked ? "lamp on" : "lamp off",
+      lampText: locked ? "群势已锁" : "群势未锁",
+      hint: locked
+        ? "锁态主键 locked=1：核验通过，可领取正式摇蜜场次"
+        : "锁态主键 locked=0：开锁态禁领正式场次，领取口已封",
+    };
+  }
+
+  /** 锁态灯 HTML（蜂场群势页为主面，摇蜜场次页为只读回显；分屏同口径）。 */
+  function lockLampHtml(locked, extraAttrs) {
+    const gate = lockGate({ locked: locked ? 1 : 0 });
+    const attrs = extraAttrs || "";
+    return (
+      `<span class="${gate.lampClass}" data-lock-lamp="${gate.locked ? "on" : "off"}" ` +
+      `data-lock-source="colonies.locked" ${attrs} title="${escapeHtml(gate.hint)}">` +
+      `<i class="lamp-dot"></i>${gate.lampText}</span>`
+    );
+  }
+
   global.HP = {
     api,
     login,
@@ -154,5 +184,7 @@
     fmtBool,
     escapeHtml,
     fillSelect,
+    lockGate,
+    lockLampHtml,
   };
 })(window);

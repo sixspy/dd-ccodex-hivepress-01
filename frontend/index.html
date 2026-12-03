@@ -20,6 +20,7 @@
     <div class="card">
       <h1>场台总览</h1>
       <div class="hero-note" id="blurb">加载中…</div>
+      <div id="lock_gate_banner"></div>
       <div class="grid four" id="stats"></div>
     </div>
 
@@ -50,6 +51,21 @@
         .join("");
 
       const dash = await HP.api("/api/dashboard");
+      const lg = dash.lock_gate || { totals: {}, mismatches: [] };
+      const lgt = lg.totals || {};
+      const banner = document.getElementById("lock_gate_banner");
+      if ((lgt.mismatch_sessions || 0) > 0) {
+        banner.innerHTML = `<div class="gate-banner mismatch-alert" style="margin:10px 0 14px">
+          <span class="chip bad">锁态↔领取戳错位 ${lgt.mismatch_sessions}</span>
+          <span>存在开锁态蜂群名下的正式场次，禁止视为可跑绿场；开锁态新领取已在事务写口零增拒写。</span>
+          <a href="/audit.html">打开操作审计页核对 →</a>
+        </div>`;
+      } else {
+        banner.innerHTML = `<div class="gate-banner" style="margin:10px 0 14px">
+          <span class="chip ok">锁态闸正常</span>
+          <span>已锁蜂群 ${lgt.locked_colonies ?? dash.yard.locked_count} · 未锁 ${lgt.open_colonies ?? (dash.yard.colony_count - dash.yard.locked_count)} · 拒领记录 ${lgt.denied_claims ?? 0}（<a href="/audit.html">操作审计</a>）</span>
+        </div>`;
+      }
       const cells = [
         ["蜂群", dash.yard.colony_count, "已锁 " + dash.yard.locked_count],
         ["摇蜜场次", dash.sessions.total, "进行中 " + dash.sessions.open_sessions],

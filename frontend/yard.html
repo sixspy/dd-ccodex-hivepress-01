@@ -39,11 +39,13 @@
     </div>
 
     <div class="card">
-      <h2>蜂群一览</h2>
+      <h2>蜂群一览 · 群势锁态灯主面</h2>
+      <div id="lock_summary" class="gate-banner">加载锁态…</div>
       <table>
-        <thead><tr><th>箱号</th><th>群势</th><th>锁定</th><th>场区</th><th>操作</th></tr></thead>
+        <thead><tr><th>箱号</th><th>群势</th><th>群势锁态灯（主键 colonies.locked）</th><th>场区</th><th>操作</th></tr></thead>
         <tbody id="colonies"></tbody>
       </table>
+      <p class="muted">锁态灯只由蜂群锁态主键 <code>colonies.locked</code> 驱动；工段长签字、操作人或场次领取戳均不得顶锁态主键。未锁群禁止开摇蜜场次，领取页同步亮红并禁领。</p>
     </div>
 
     <div class="card">
@@ -70,21 +72,29 @@
       );
       document.getElementById("colonies").innerHTML = colonies
         .map((c) => {
+          const lamp = `<span class="lamp ${c.locked ? "on" : "off"}" data-lock-lamp="${c.locked ? "on" : "off"}" data-lock-source="colonies.locked" title="${c.locked ? "locked=1 · 群势已锁，可领场次" : "locked=0 · 开锁态，禁领正式场次"}"><i class="lamp-dot"></i>${c.locked ? "已锁" : "未锁"}</span>`;
           const lockBtn = c.locked
-            ? HP.badge("已锁定", "seal")
-            : `<button data-lock="${c.id}" type="button">锁定群势</button>`;
+            ? lamp
+            : `${lamp}<button data-lock="${c.id}" type="button" style="margin-left:8px">锁定群势</button>`;
           const patch = c.locked
             ? ""
             : `<button class="secondary" data-str="${c.id}" type="button">改分+0.5</button>`;
           return `<tr>
             <td>${HP.escapeHtml(c.hive_code)}</td>
             <td>${c.strength_score}</td>
-            <td>${c.locked ? HP.badge("是", "seal") : HP.badge("否", "bad")}</td>
+            <td>${lockBtn}</td>
             <td>${HP.escapeHtml(c.yard_zone || "")}</td>
-            <td>${lockBtn} ${patch}</td>
+            <td>${patch}</td>
           </tr>`;
         })
         .join("");
+      const lockedN = colonies.filter((c) => c.locked).length;
+      const openN = colonies.length - lockedN;
+      document.getElementById("lock_summary").innerHTML =
+        `<span class="chip ok">蜂群 ${colonies.length}</span>` +
+        `<span class="chip amber">已锁灯 ${lockedN}</span>` +
+        `<span class="chip bad">未锁灯 ${openN}</span>` +
+        `<span class="muted">锁态灯（本页）与场次领取戳（摇蜜页）分屏同口径；开锁态领取由写口事务零增拒写。</span>`;
       document.getElementById("supers").innerHTML = supers
         .map((s) => {
           const col = colonies.find((c) => c.id === s.colony_id);
